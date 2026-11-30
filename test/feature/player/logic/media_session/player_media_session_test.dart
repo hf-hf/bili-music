@@ -166,6 +166,46 @@ void main() {
   );
 
   test(
+    're-publishes the current media item when playback starts',
+    () async {
+      final _CountingAudioHandler handler = _CountingAudioHandler();
+      final MediaItem media = buildPlayerMediaItem(
+        _item,
+        audioStream: _stream,
+        queueSourceLabel: null,
+      );
+      handler.updateCurrentMediaItem(media);
+      final List<MediaItem?> published = <MediaItem?>[];
+      final subscription = handler.mediaItem.listen(published.add);
+      addTearDown(subscription.cancel);
+
+      void publishPlayback(bool isPlaying, Duration position) {
+        handler.updatePlaybackSnapshot(
+          isPlaying: isPlaying,
+          isBuffering: false,
+          hasPrevious: false,
+          hasNext: true,
+          position: position,
+          bufferedPosition: Duration.zero,
+          queueIndex: 0,
+          speed: 1,
+          processingState: AudioProcessingState.ready,
+        );
+      }
+
+      publishPlayback(false, Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+      expect(published, <MediaItem?>[media]);
+
+      publishPlayback(true, Duration.zero);
+      publishPlayback(true, const Duration(seconds: 1));
+      await Future<void>.delayed(Duration.zero);
+      expect(handler.playbackState.value.playing, isTrue);
+      expect(published, <MediaItem?>[media, media]);
+    },
+  );
+
+  test(
     'sync activated before playback follows real source toggles while paused',
     () async {
       final _SessionHarness session = _SessionHarness();

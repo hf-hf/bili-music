@@ -79,6 +79,12 @@ class AppAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     required double speed,
     required AudioProcessingState processingState,
   }) {
+    final PlaybackState? previousState = playbackState.value;
+    final MediaItem? currentItem = mediaItem.value;
+    if (isPlaying && previousState?.playing != true && currentItem != null) {
+      mediaItem.add(currentItem);
+    }
+
     final List<MediaControl> controls = <MediaControl>[
       if (hasPrevious) MediaControl.skipToPrevious,
       isPlaying ? MediaControl.pause : MediaControl.play,
