@@ -12,11 +12,11 @@ iOS 锁屏后音频继续播放，但控制中心没有显示当前播放项目�
 
 ## Testing
 
-`test/feature/player/logic/media_session/player_media_session_test.dart` 覆盖从暂停状态开始播放时重发媒体项，且既有进度断言确保位置更新不会导致重复发布。执行环境没有 `flutter`、`dart` 或 `xcodebuild`；测试未能运行，输出为 `/bin/bash: flutter: command not found`。新 IPA 的 iPhone 锁屏/控制中心行为仍待用户实机验证。静态检查 `git diff --check` 通过。
+`test/feature/player/logic/media_session/player_media_session_test.dart` 覆盖从暂停状态开始播放时重发媒体项，且既有进度断言确保位置更新不会导致重复发布。首版提交时执行环境没有 `flutter`、`dart` 或 `xcodebuild`，未运行 Flutter 测试；`git diff --check` 通过。
 
 ## Verification
 
-新增媒体会话回归测试：预先设置当前媒体项和 paused 状态，随后开始播放，断言播放状态已变为 playing 且同一媒体项重新发布。当前执行环境没有 Flutter/Dart/Xcode，无法执行 Flutter 测试、iOS 模拟器或真机验证；需要在下一份 iOS IPA 上确认控制中心和锁屏的实际 Now Playing 卡片。
+新增媒体会话回归测试：预先设置当前媒体项和 paused 状态，随后开始播放，断言播放状态已变为 playing 且同一媒体项重新发布。执行环境没有 Flutter/Dart/Xcode，无法执行 Flutter 测试、iOS 模拟器或真机验证；需要在下一份 iOS IPA 上确认控制中心和锁屏的实际 Now Playing 卡片。
 
 ## Alternatives considered
 
@@ -26,5 +26,5 @@ iOS 锁屏后音频继续播放，但控制中心没有显示当前播放项目�
 ## Consequences
 
 - 系统播放状态重新发布当前歌曲元数据的机会，避免只更新 Flutter stream 却未触发原生媒体项通道。
-- 此修复是有界的首版尝试，不宣称已在设备上证实根因或效果。若测试 IPA 仍不显示卡片，下一步应从 iPhone 的 Console 日志检查 `audio_service` 的 `setMediaItem`/`setState`，以及 mpv AudioUnit 后端对 `AVAudioSession` 的配置顺序，再决定是否调整 native integration。
+- 用户实测锁屏仍无播放卡片。首版尝试未解决症状；后续通过 [iOS Now Playing 诊断日志](2026-12-01-ios-now-playing-diagnostics.md) 收集真机证据。
 - 测试覆盖 Dart handler 的事件契约，不替代 iOS 系统集成验证。

@@ -2,6 +2,7 @@ import 'package:bilimusic/common/util/format_util.dart';
 import 'package:bilimusic/common/util/platform_util.dart';
 import 'package:bilimusic/core/cache/cache_util.dart';
 import 'package:bilimusic/core/layout/app_layout.dart';
+import 'package:bilimusic/feature/player/logic/media_session/ios_media_diagnostics.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -15,6 +16,7 @@ class SettingPage extends ConsumerStatefulWidget {
 
 class _SettingPageState extends ConsumerState<SettingPage> {
   late Future<int> _cacheSizeFuture;
+  bool _isExportingDiagnostics = false;
 
   @override
   void initState() {
@@ -26,6 +28,25 @@ class _SettingPageState extends ConsumerState<SettingPage> {
     setState(() {
       _cacheSizeFuture = CacheUtil.getTotalCacheSizeBytes();
     });
+  }
+
+  Future<void> _exportDiagnostics() async {
+    if (_isExportingDiagnostics) return;
+    setState(() => _isExportingDiagnostics = true);
+    try {
+      final String? path = await IosMediaDiagnostics.export();
+      if (!mounted || path == null) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('诊断日志已导出')));
+    } on Exception {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('导出诊断日志失败，请重试')));
+    } finally {
+      if (mounted) setState(() => _isExportingDiagnostics = false);
+    }
   }
 
   @override
@@ -96,6 +117,24 @@ class _SettingPageState extends ConsumerState<SettingPage> {
             },
           ),
 
+          if (IosMediaDiagnostics.isSupported)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.bug_report_outlined),
+              title: const Text('导出 iOS 播放诊断日志'),
+              subtitle: Text(
+                '记录播放状态与音频会话，不包含曲名、链接或 Cookie',
+                style: theme.textTheme.bodySmall,
+              ),
+              trailing: _isExportingDiagnostics
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : null,
+              onTap: _isExportingDiagnostics ? null : _exportDiagnostics,
+            ),
           const Divider(height: 24),
           ListTile(
             contentPadding: EdgeInsets.zero,

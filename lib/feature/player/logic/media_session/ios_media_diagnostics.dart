@@ -1,0 +1,159 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' show AppLifecycleState;
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
+
+class IosMediaDiagnostics {
+  IosMediaDiagnostics._();
+
+  static const String fileName = 'ios-now-playing.log';
+  static const int _maxBytes = 512 * 1024;
+  static const MethodChannel _channel = MethodChannel(
+    'bilimusic/ios_media_diagnostics',
+  );
+  static Future<File>? _file;
+  static Future<void> _writes = Future<void>.value();
+
+  static bool get isSupported => !kIsWeb && Platform.isIOS;
+
+  static const Set<String> _safeFields = <String>{
+    'platform_version',
+    'app_state',
+    'trigger',
+    'category',
+    'mode',
+    'mix_with_others',
+    'other_audio_playing',
+    'audio_route',
+    'has_now_playing_info',
+    'has_title',
+    'has_artist',
+    'has_artwork',
+    'has_duration',
+    'native_playing',
+    'playback_rate',
+    'elapsed_seconds',
+    'protected_data_available',
+    'succeeded',
+    'playing',
+    'processing_state',
+    'position_ms',
+    'queue_index',
+    'has_media_item',
+    'has_play_command',
+    'has_pause_command',
+    'has_toggle_command',
+    'error_type',
+    'error_code',
+  };
+
+  static Future<File> _openFile() async {
+    final Directory support = await getApplicationSupportDirectory();
+    final File file = File('${support.path}/diagnostics/$fileName');
+    await file.parent.create(recursive: true);
+    if (!await file.exists()) {
+      await file.create();
+    }
+    return file;
+  }
+
+  static void record(String event, [Map<String, Object?> details = const {}]) {
+    if (!isSupported) return;
+
+    final DateTime timestamp = DateTime.now();
+    _writes = _writes.then((_) async {
+      try {
+        final List<int> bytes = utf8.encode(
+          '${encodeEvent(event, details, timestamp: timestamp)}\n',
+        );
+        final File file = await (_file ??= _openFile());
+        final int length = await file.length();
+        if (length + bytes.length > _maxBytes) {
+          final List<int> content = await file.readAsBytes();
+          final int midpoint = content.length ~/ 2;
+          final int lineStart = content.indexOf(10, midpoint);
+          final List<int> retained = lineStart < 0
+              ? <int>[]
+              : content.sublist(lineStart + 1);
+          await file.writeAsBytes(retained, mode: FileMode.write);
+        }
+        await file.writeAsBytes(bytes, mode: FileMode.append, flush: true);
+      } on Object catch (error) {
+        _file = null;
+        debugPrint('[NowPlayingDiagnostics] 写入失败：${error.runtimeType}');
+      }
+    });
+  }
+
+  @visibleForTesting
+  static String encodeEvent(
+    String event,
+    Map<String, Object?> details, {
+    DateTime? timestamp,
+  }) => jsonEncode(<String, Object?>{
+    'time': (timestamp ?? DateTime.now()).toUtc().toIso8601String(),
+    'event': event,
+    for (final MapEntry<String, Object?> entry in details.entries)
+      if (_safeFields.contains(entry.key)) entry.key: entry.value,
+  });
+
+  static void recordLifecycle(AppLifecycleState state) {
+    if (!isSupported) return;
+    record('app_lifecycle', <String, Object?>{'trigger': state.name});
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.resumed) {
+      unawaited(captureNative('app_${state.name}'));
+    }
+  }
+
+  static Future<void> captureNative(String trigger) async {
+    if (!isSupported) return;
+
+    try {
+      final Map<String, Object?>? snapshot = await _channel
+          .invokeMapMethod<String, Object?>('snapshot')
+          .timeout(const Duration(seconds: 2));
+      record('native_snapshot', <String, Object?>{
+        'trigger': trigger,
+        ...?snapshot,
+      });
+    } on Object catch (error) {
+      record('native_snapshot_failed', <String, Object?>{
+        'trigger': trigger,
+        ...errorFields(error),
+      });
+    }
+  }
+
+  static Map<String, Object?> errorFields(Object error) => <String, Object?>{
+    'error_type': error.runtimeType.toString(),
+    if (error is PlatformException && int.tryParse(error.code) != null)
+      'error_code': int.parse(error.code),
+  };
+
+  static Future<String?> export() async {
+    if (!isSupported) return null;
+    await captureNative('before_export');
+    final read = _writes.then((_) async {
+      final File file = await (_file ??= _openFile());
+      return file.readAsBytes();
+    });
+    _writes = read.then<void>((_) {}, onError: (Object error, StackTrace _) {
+      _file = null;
+    });
+    final bytes = await read;
+    if (bytes.isEmpty) throw const FileSystemException('诊断日志为空');
+
+    return FilePicker.saveFile(
+      dialogTitle: '导出 iOS 播放诊断日志',
+      fileName: fileName,
+      bytes: bytes,
+    );
+  }
+}

@@ -21,6 +21,7 @@ import 'package:bilimusic/feature/player/domain/playback_chapter.dart';
 import 'package:bilimusic/feature/player/domain/persisted_playback_queue.dart';
 import 'package:bilimusic/feature/player/domain/player_state.dart';
 import 'package:bilimusic/feature/player/logic/media_session/app_audio_handler.dart';
+import 'package:bilimusic/feature/player/logic/media_session/ios_media_diagnostics.dart';
 import 'package:bilimusic/feature/player/logic/playback/player_playback_loader.dart';
 import 'package:bilimusic/feature/player/logic/playback/player_queue_manager.dart';
 import 'package:bilimusic/feature/player/logic/playback/player_session_coordinator.dart';
@@ -930,6 +931,10 @@ class PlayerController extends Notifier<PlayerState>
   }
 
   void _onEnginePlaybackError(PlayerEngineException error) {
+    IosMediaDiagnostics.record(
+      'audio_engine_error',
+      IosMediaDiagnostics.errorFields(error),
+    );
     if (_isRetryingPlayback ||
         _session.isWaitingForRetry ||
         state.isLoading ||

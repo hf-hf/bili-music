@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:audio_service/audio_service.dart';
+import 'package:bilimusic/feature/player/logic/media_session/ios_media_diagnostics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 final Provider<AppAudioHandler> appAudioHandlerProvider =
@@ -33,6 +36,15 @@ class PlayerAudioService {
       return;
     }
 
+    if (IosMediaDiagnostics.isSupported) {
+      AudioService.asyncError.listen((Object error) {
+        IosMediaDiagnostics.record(
+          'audio_service_platform_error',
+          IosMediaDiagnostics.errorFields(error),
+        );
+      });
+      IosMediaDiagnostics.record('diagnostics_started');
+    }
     final AudioHandler audioHandler = await AudioService.init(
       builder: AppAudioHandler.new,
       config: const AudioServiceConfig(
@@ -43,11 +55,13 @@ class PlayerAudioService {
     );
 
     _handler = audioHandler as AppAudioHandler;
+    unawaited(IosMediaDiagnostics.captureNative('audio_service_initialized'));
   }
 }
 
 class AppAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   PlayerCommandTarget? _target;
+  Timer? _nativeSnapshotTimer;
 
   void attachTarget(PlayerCommandTarget target) {
     _target = target;
@@ -66,6 +80,16 @@ class AppAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
 
   void updateCurrentMediaItem(MediaItem? item) {
     mediaItem.add(item);
+    if (!IosMediaDiagnostics.isSupported) return;
+
+    IosMediaDiagnostics.record('media_item_updated', <String, Object?>{
+      'has_media_item': item != null,
+      'has_title': item?.title.isNotEmpty ?? false,
+      'has_artist': item?.artist?.isNotEmpty ?? false,
+      'has_artwork': item?.artUri != null,
+      'has_duration': item?.duration != null,
+    });
+    _scheduleNativeSnapshot('media_item_updated');
   }
 
   void updatePlaybackSnapshot({
@@ -83,6 +107,7 @@ class AppAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     final MediaItem? currentItem = mediaItem.value;
     if (isPlaying && previousState?.playing != true && currentItem != null) {
       mediaItem.add(currentItem);
+      IosMediaDiagnostics.record('media_item_republished');
     }
 
     final List<MediaControl> controls = <MediaControl>[
@@ -92,6 +117,12 @@ class AppAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       MediaControl.stop,
     ];
 
+    final bool shouldRecord =
+        IosMediaDiagnostics.isSupported &&
+        (previousState == null ||
+            previousState.playing != isPlaying ||
+            previousState.processingState != processingState ||
+            previousState.queueIndex != queueIndex);
     playbackState.add(
       PlaybackState(
         controls: controls,
@@ -114,6 +145,23 @@ class AppAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
         queueIndex: queueIndex,
       ),
     );
+    if (shouldRecord) {
+      IosMediaDiagnostics.record('playback_state_published', <String, Object?>{
+        'playing': isPlaying,
+        'processing_state': processingState.name,
+        'position_ms': position.inMilliseconds,
+        'queue_index': queueIndex,
+        'has_media_item': currentItem != null,
+      });
+      _scheduleNativeSnapshot('playback_state_changed');
+    }
+  }
+
+  void _scheduleNativeSnapshot(String trigger) {
+    _nativeSnapshotTimer?.cancel();
+    _nativeSnapshotTimer = Timer(const Duration(milliseconds: 300), () {
+      unawaited(IosMediaDiagnostics.captureNative(trigger));
+    });
   }
 
   List<int> _compactActionIndices(List<MediaControl> controls) {

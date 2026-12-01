@@ -10,6 +10,7 @@ import 'package:bilimusic/core/window/desktop_hotkey_controller.dart';
 import 'package:bilimusic/feature/download/logic/download_controller.dart';
 import 'package:bilimusic/feature/favorites/logic/favorites_controller.dart';
 import 'package:bilimusic/feature/player/logic/media_session/app_audio_handler.dart';
+import 'package:bilimusic/feature/player/logic/media_session/ios_media_diagnostics.dart';
 import 'package:bilimusic/feature/player/logic/lyrics/desktop_lyrics_controller.dart';
 import 'package:bilimusic/feature/player/logic/player_controller.dart';
 import 'package:bilimusic/feature/player/logic/playback/audio_cache_provider.dart';
@@ -170,6 +171,7 @@ class _AppBootstrapState extends ConsumerState<_AppBootstrap>
     if (state == AppLifecycleState.resumed) {
       unawaited(ref.read(sleepTimerControllerProvider.notifier).expireIfDue());
     }
+    IosMediaDiagnostics.recordLifecycle(state);
   }
 
   @override

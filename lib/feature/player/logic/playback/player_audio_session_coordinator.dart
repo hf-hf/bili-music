@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:audio_session/audio_session.dart';
+import 'package:bilimusic/feature/player/logic/media_session/ios_media_diagnostics.dart';
 import 'package:bilimusic/feature/player/logic/playback/player_audio_engine.dart';
 
 typedef AllowMixWithOthersReader = bool Function();
@@ -55,10 +56,20 @@ class PlayerAudioSessionCoordinator {
     if (_isDisposed) {
       return;
     }
-
-    await session.configure(
-      _audioSessionConfiguration(_readAllowMixWithOthers()),
+    final AudioSessionConfiguration configuration = _audioSessionConfiguration(
+      _readAllowMixWithOthers(),
     );
+    IosMediaDiagnostics.record('audio_session_configuring', <String, Object?>{
+      'category': configuration.avAudioSessionCategory?.rawValue,
+      'mode': configuration.avAudioSessionMode?.name,
+      'mix_with_others':
+          configuration.avAudioSessionCategoryOptions?.contains(
+            AVAudioSessionCategoryOptions.mixWithOthers,
+          ) ??
+          false,
+    });
+    await session.configure(configuration);
+    unawaited(IosMediaDiagnostics.captureNative('audio_session_configured'));
     if (_isDisposed) {
       return;
     }
@@ -98,7 +109,23 @@ class PlayerAudioSessionCoordinator {
     final AudioSession session = await AudioSession.instance.timeout(
       const Duration(seconds: 2),
     );
-    await session.setActive(true).timeout(const Duration(seconds: 2));
+    IosMediaDiagnostics.record('audio_session_activation_started');
+    try {
+      final bool succeeded = await session
+          .setActive(true)
+          .timeout(const Duration(seconds: 2));
+      IosMediaDiagnostics.record(
+        'audio_session_activation_completed',
+        <String, Object?>{'succeeded': succeeded},
+      );
+      unawaited(IosMediaDiagnostics.captureNative('audio_session_activated'));
+    } on Object catch (error) {
+      IosMediaDiagnostics.record(
+        'audio_session_activation_failed',
+        IosMediaDiagnostics.errorFields(error),
+      );
+      rethrow;
+    }
   }
 
   Future<void> dispose() async {
