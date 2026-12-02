@@ -56,6 +56,7 @@ class IosMediaDiagnostics {
     'has_target',
     'has_queue',
     'has_active_item',
+    'active_queue_index',
     'queue_length',
     'is_ready',
     'is_loading',
@@ -66,31 +67,14 @@ class IosMediaDiagnostics {
     'has_play_command',
     'has_pause_command',
     'has_toggle_command',
-    'has_play_control',
-    'has_pause_control',
-    'has_stop_control',
-    'has_seek_action',
-    'has_skip_next_control',
-    'has_skip_previous_control',
-    'has_target',
-    'has_queue',
-    'has_active_item',
-    'active_queue_index',
-    'queue_length',
-    'is_ready',
-    'is_loading',
-    'is_buffering',
-    'is_playing',
-    'has_audio_stream',
-    'has_art_uri',
     'error_type',
     'error_code',
     'command',
-    'active_queue_index',
     'volume_percent',
     'notification_count',
     'remote_events_seen',
     'begin',
+    'type',
     'player_is_playing',
     'devices_added_count',
     'devices_removed_count',
@@ -115,8 +99,6 @@ class IosMediaDiagnostics {
     'buffered_position_ms',
     'speed_milli',
     'app_audio_session_active',
-    'remote_events_seen',
-    'system_playback_state',
     'notification_counts',
     'last_notification_values',
   };
@@ -132,7 +114,21 @@ class IosMediaDiagnostics {
     'mode',
     'processing_state',
     'command',
+    'type',
+    'error_type',
     'audio_route',
+  };
+  static const Set<String> _safeNotificationCountKeys = <String>{
+    'audio_interruption',
+    'audio_route_change',
+    'audio_media_services_reset',
+    'audio_silence_hint',
+    'now_playing_info_changed',
+  };
+  static const Set<String> _safeNotificationValueKeys = <String>{
+    'interruption_type',
+    'interruption_options',
+    'route_change_reason',
   };
 
   static Future<File> _openFile() async {
@@ -186,13 +182,24 @@ class IosMediaDiagnostics {
           (entry.value is! String || _safeStringFields.contains(entry.key)) &&
           (entry.value is! Map || _safeMapFields.contains(entry.key)))
         entry.key: entry.value is Map
-            ? Map<String, Object?>.from(
-                (entry.value as Map).map(
-                  (key, value) => MapEntry(key.toString(), value),
-                ),
-              )
+            ? _safeMapValue(entry.key, entry.value as Map)
             : entry.value,
   });
+
+  static Map<String, int> _safeMapValue(String field, Map value) {
+    final Set<String> allowedKeys = switch (field) {
+      'notification_counts' => _safeNotificationCountKeys,
+      'last_notification_values' => _safeNotificationValueKeys,
+      _ => const <String>{},
+    };
+    return <String, int>{
+      for (final MapEntry<Object?, Object?> entry in value.entries)
+        if (entry.key is String &&
+            allowedKeys.contains(entry.key) &&
+            entry.value is int)
+          entry.key! as String: entry.value! as int,
+    };
+  }
 
   static void recordLifecycle(AppLifecycleState state) {
     if (!isSupported) return;

@@ -28,4 +28,28 @@ void main() {
       'position_ms': 1250,
     });
   });
+
+  test('diagnostic event filters nested notification data', () {
+    final Map<String, dynamic> event =
+        jsonDecode(
+              IosMediaDiagnostics.encodeEvent('native_snapshot', <String, Object?>{
+                'type': 'pause',
+                'notification_counts': <String, Object?>{
+                  'audio_interruption': 2,
+                  'private_value': 99,
+                  'audio_route_change': 'unexpected string',
+                },
+                'last_notification_values': <String, Object?>{
+                  'interruption_type': 1,
+                  'private_value': 123,
+                  'route_change_reason': 'unexpected string',
+                },
+              }),
+            )
+            as Map<String, dynamic>;
+
+    expect(event['type'], 'pause');
+    expect(event['notification_counts'], <String, int>{'audio_interruption': 2});
+    expect(event['last_notification_values'], <String, int>{'interruption_type': 1});
+  });
 }
