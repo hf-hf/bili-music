@@ -195,6 +195,16 @@ class PlayerController extends Notifier<PlayerState>
 
   @override
   Future<void> play() async {
+    IosMediaDiagnostics.record('player_play_requested', <String, Object?>{
+      'has_queue': state.hasQueue,
+      'has_active_item': state.hasActiveQueueIndex,
+      'active_queue_index': state.currentQueueIndex,
+      'is_ready': state.isReady,
+      'is_loading': state.isLoading,
+      'is_playing': state.isPlaying,
+      'is_buffering': state.isBuffering,
+      'has_audio_stream': state.audioStream != null,
+    });
     if (!state.hasQueue) {
       return;
     }
@@ -220,6 +230,10 @@ class PlayerController extends Notifier<PlayerState>
 
   @override
   Future<void> pause() async {
+    IosMediaDiagnostics.record('player_pause_requested', <String, Object?>{
+      'is_playing': state.isPlaying,
+      'active_queue_index': state.currentQueueIndex,
+    });
     _nextGeneration();
     _session.cancelPendingRetry();
     await _audioEngine.pause();

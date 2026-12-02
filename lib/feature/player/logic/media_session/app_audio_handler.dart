@@ -62,6 +62,7 @@ class PlayerAudioService {
 class AppAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   PlayerCommandTarget? _target;
   Timer? _nativeSnapshotTimer;
+  int _remoteEventsSeen = 0;
 
   void attachTarget(PlayerCommandTarget target) {
     _target = target;
@@ -150,8 +151,27 @@ class AppAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
         'playing': isPlaying,
         'processing_state': processingState.name,
         'position_ms': position.inMilliseconds,
+        'buffered_position_ms': bufferedPosition.inMilliseconds,
+        'position_delta_ms': previousState == null
+            ? 0
+            : (position - previousState.updatePosition).inMilliseconds,
         'queue_index': queueIndex,
         'has_media_item': currentItem != null,
+        'has_duration': currentItem?.duration != null,
+        'has_artwork': currentItem?.artUri != null,
+        'speed_milli': (speed * 1000).round(),
+        'has_play_control': controls.any(
+          (control) => control.action == MediaAction.play,
+        ),
+        'has_pause_control': controls.any(
+          (control) => control.action == MediaAction.pause,
+        ),
+        'has_stop_control': controls.any(
+          (control) => control.action == MediaAction.stop,
+        ),
+        'has_seek_action': true,
+        'has_skip_next_control': hasNext,
+        'has_skip_previous_control': hasPrevious,
       });
       _scheduleNativeSnapshot('playback_state_changed');
     }
@@ -179,57 +199,51 @@ class AppAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   }
 
   @override
-  Future<void> play() async {
-    final PlayerCommandTarget? target = _target;
-    if (target == null) {
-      return;
-    }
-    await target.play();
-  }
+  Future<void> play() => _runCommand('play', (target) => target.play());
 
   @override
-  Future<void> pause() async {
-    final PlayerCommandTarget? target = _target;
-    if (target == null) {
-      return;
-    }
-    await target.pause();
-  }
+  Future<void> pause() => _runCommand('pause', (target) => target.pause());
 
   @override
-  Future<void> stop() async {
-    final PlayerCommandTarget? target = _target;
-    if (target == null) {
-      return;
-    }
-    await target.stop();
-  }
+  Future<void> stop() => _runCommand('stop', (target) => target.stop());
 
   @override
-  Future<void> seek(Duration position) async {
-    final PlayerCommandTarget? target = _target;
-    if (target == null) {
-      return;
-    }
-    await target.seek(position);
-  }
+  Future<void> seek(Duration position) =>
+      _runCommand('seek', (target) => target.seek(position));
 
   @override
-  Future<void> skipToNext() async {
-    final PlayerCommandTarget? target = _target;
-    if (target == null) {
-      return;
-    }
-    await target.skipToNext();
-  }
+  Future<void> skipToNext() =>
+      _runCommand('next', (target) => target.skipToNext());
 
   @override
-  Future<void> skipToPrevious() async {
+  Future<void> skipToPrevious() =>
+      _runCommand('previous', (target) => target.skipToPrevious());
+
+  Future<void> _runCommand(
+    String command,
+    Future<void> Function(PlayerCommandTarget) run,
+  ) async {
     final PlayerCommandTarget? target = _target;
-    if (target == null) {
-      return;
+    _remoteEventsSeen++;
+    IosMediaDiagnostics.record('remote_command_received', <String, Object?>{
+      'command': command,
+      'has_target': target != null,
+      'remote_events_seen': _remoteEventsSeen,
+    });
+    if (target == null) return;
+
+    try {
+      await run(target);
+      IosMediaDiagnostics.record('remote_command_completed', <String, Object?>{
+        'command': command,
+      });
+    } on Object catch (error) {
+      IosMediaDiagnostics.record('remote_command_failed', <String, Object?>{
+        'command': command,
+        ...IosMediaDiagnostics.errorFields(error),
+      });
+      rethrow;
     }
-    await target.skipToPrevious();
   }
 }
 

@@ -76,12 +76,29 @@ class PlayerAudioSessionCoordinator {
 
     _subscriptions.add(
       session.interruptionEventStream.listen((AudioInterruptionEvent event) {
+        IosMediaDiagnostics.record('audio_interruption_event', <String, Object?>{
+          'begin': event.begin,
+          'type': event.type.name,
+          'player_is_playing': _readIsPlaying(),
+        });
         unawaited(_handleAudioInterruption(event));
       }),
     );
     _subscriptions.add(
       session.becomingNoisyEventStream.listen((_) {
+        IosMediaDiagnostics.record('audio_becoming_noisy', <String, Object?>{
+          'player_is_playing': _readIsPlaying(),
+        });
         unawaited(_handleBecomingNoisy());
+      }),
+    );
+    _subscriptions.add(
+      session.devicesChangedEventStream.listen((AudioDevicesChangedEvent event) {
+        IosMediaDiagnostics.record('audio_devices_changed', <String, Object?>{
+          'devices_added_count': event.devicesAdded.length,
+          'devices_removed_count': event.devicesRemoved.length,
+        });
+        unawaited(IosMediaDiagnostics.captureNative('audio_devices_changed'));
       }),
     );
     _isBound = true;
