@@ -28,6 +28,7 @@ import 'package:media_kit/media_kit.dart';
 
 Future<DesktopAppLifecycle?> bootstrap(ProviderContainer container) async {
   MediaKit.ensureInitialized();
+  IosMediaDiagnostics.installNativeEventHandler();
   await PlayerAudioService.initialize();
   if (PlatformUtil.isMobile) {
     await LiquidGlassWidgets.initialize();

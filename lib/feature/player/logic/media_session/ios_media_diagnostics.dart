@@ -17,6 +17,9 @@ class IosMediaDiagnostics {
   );
   static Future<File>? _file;
   static Future<void> _writes = Future<void>.value();
+  static Timer? _nativeTestSnapshotTimer;
+  static bool _nativeTestActive = false;
+  static bool _nativeEventHandlerInstalled = false;
 
   static bool get isSupported => !kIsWeb && Platform.isIOS;
 
@@ -88,6 +91,24 @@ class IosMediaDiagnostics {
     'last_interruption_type',
     'last_interruption_options',
     'last_route_change_reason',
+    'native_test_active',
+    'native_test_player_status',
+    'native_test_time_control_status',
+    'native_test_time_ms',
+    'native_test_duration_ms',
+    'native_test_item_ready',
+    'native_test_session_category',
+    'native_test_session_mode',
+    'native_test_audio_route',
+    'native_test_now_playing',
+    'native_test_playback_rate',
+    'native_test_playback_state',
+    'native_test_remote_play_enabled',
+    'native_test_remote_pause_enabled',
+    'native_test_protected_data_available',
+    'native_test_error_type',
+    'notification_name',
+    'media_item_tested',
     'remote_play_command_count',
     'remote_pause_command_count',
     'remote_toggle_command_count',
@@ -114,6 +135,12 @@ class IosMediaDiagnostics {
     'processing_state',
     'command',
     'type',
+    'notification_name',
+    'native_test_player_status',
+    'native_test_time_control_status',
+    'native_test_session_category',
+    'native_test_session_mode',
+    'native_test_playback_state',
     'error_type',
     'audio_route',
   };
@@ -198,6 +225,79 @@ class IosMediaDiagnostics {
             entry.value is int)
           entry.key! as String: entry.value! as int,
     };
+  }
+
+  static bool get isNativeNowPlayingTestActive => _nativeTestActive;
+
+  static void installNativeEventHandler() {
+    if (!isSupported || _nativeEventHandlerInstalled) return;
+    _nativeEventHandlerInstalled = true;
+    _channel.setMethodCallHandler((MethodCall call) async {
+      if (call.method != 'nativeDiagnosticEvent') return;
+      final Map<Object?, Object?>? arguments =
+          call.arguments as Map<Object?, Object?>?;
+      final Object? event = arguments?['event'];
+      final Object? details = arguments?['details'];
+      if (event is String && details is Map) {
+        record(event, <String, Object?>{
+          for (final MapEntry<Object?, Object?> entry in details.entries)
+            if (entry.key is String) entry.key! as String: entry.value,
+        });
+      }
+    });
+  }
+
+  static Future<void> startNativeNowPlayingTest() async {
+    if (!isSupported || _nativeTestActive) return;
+    installNativeEventHandler();
+    record('native_now_playing_test_requested');
+    try {
+      await _channel.invokeMethod<void>('startNativeNowPlayingTest');
+      _nativeTestActive = true;
+      record('native_now_playing_test_started');
+      _nativeTestSnapshotTimer?.cancel();
+      _nativeTestSnapshotTimer = Timer.periodic(
+        const Duration(seconds: 2),
+        (_) {
+          unawaited(captureNative('native_test_periodic'));
+          unawaited(_recordNativeTestPlayerProgress());
+        },
+      );
+      unawaited(_recordNativeTestPlayerProgress());
+      unawaited(captureNative('native_test_started'));
+    } on Object catch (error) {
+      _nativeTestActive = false;
+      record('native_now_playing_test_start_failed', errorFields(error));
+      rethrow;
+    }
+  }
+
+  static Future<void> _recordNativeTestPlayerProgress() async {
+    try {
+      final Map<String, Object?>? snapshot = await _channel
+          .invokeMapMethod<String, Object?>('nativeTestPlayerSnapshot')
+          .timeout(const Duration(seconds: 2));
+      record('native_test_player_progress', snapshot ?? const {});
+    } on Object catch (error) {
+      record('native_test_player_snapshot_failed', errorFields(error));
+    }
+  }
+
+  static Future<void> stopNativeNowPlayingTest() async {
+    if (!isSupported || !_nativeTestActive) return;
+    _nativeTestSnapshotTimer?.cancel();
+    _nativeTestSnapshotTimer = null;
+    record('native_now_playing_test_stop_requested');
+    try {
+      await _channel.invokeMethod<void>('stopNativeNowPlayingTest');
+      record('native_now_playing_test_stopped');
+      unawaited(captureNative('native_test_stopped'));
+    } on Object catch (error) {
+      record('native_now_playing_test_stop_failed', errorFields(error));
+      rethrow;
+    } finally {
+      _nativeTestActive = false;
+    }
   }
 
   static void recordLifecycle(AppLifecycleState state) {
