@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' show AppLifecycleState;
 
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
@@ -150,10 +149,11 @@ class IosMediaDiagnostics {
     final bytes = await read;
     if (bytes.isEmpty) throw const FileSystemException('诊断日志为空');
 
-    return FilePicker.saveFile(
-      dialogTitle: '导出 iOS 播放诊断日志',
-      fileName: fileName,
-      bytes: bytes,
+    final String? path = await _channel.invokeMethod<String>(
+      'exportLog',
+      <String, Object>{'fileName': fileName, 'bytes': bytes},
     );
+    if (path == null) return null;
+    return path;
   }
 }

@@ -8,7 +8,7 @@ iOS 锁屏时音频持续播放但系统 Now Playing 卡片缺失；Dart 侧媒�
 
 ## Decision
 
-只为 iOS 记录 JSONL 诊断事件：Flutter 媒体字段以存在性布尔值表示，播放状态和进度仅在有意义的状态变化时记录；原生 Swift MethodChannel 只读 `MPNowPlayingInfoCenter`、远程命令启用位和 `AVAudioSession` 类别、模式、路由等快照。采集保持异步，不改变媒体中心或音频会话行为。序列化层使用字段白名单排除曲名、艺人名、URL、Cookie、Authorization 和原始错误文本。日志写在 `Application Support/diagnostics/ios-now-playing.log`，达到 512 KiB 上限时按行移除较早的记录，通过设置页的文件导出面板由用户主动保存。
+只为 iOS 记录 JSONL 诊断事件：Flutter 媒体字段以存在性布尔值表示，播放状态和进度仅在有意义的状态变化时记录；原生 Swift MethodChannel 只读 `MPNowPlayingInfoCenter`、远程命令启用位和 `AVAudioSession` 类别、模式、路由等快照。采集保持异步，不改变媒体中心或音频会话行为。序列化层使用字段白名单排除曲名、艺人名、URL、Cookie、Authorization 和原始错误文本。日志写在 `Application Support/diagnostics/ios-now-playing.log`，达到 512 KiB 上限时按行移除较早的记录，通过 iOS 系统分享面板由用户主动保存。
 
 ## Verification
 

@@ -3,6 +3,32 @@ import Flutter
 import MediaPlayer
 import UIKit
 
+private final class DiagnosticLogActivityItem: NSObject, UIActivityItemSource {
+  private let url: URL
+
+  init(url: URL) {
+    self.url = url
+  }
+
+  func activityViewControllerPlaceholderItem(_ activityViewController: UIActivityViewController) -> Any {
+    return url
+  }
+
+  func activityViewController(
+    _ activityViewController: UIActivityViewController,
+    itemForActivityType activityType: UIActivity.ActivityType?
+  ) -> Any? {
+    return url
+  }
+
+  func activityViewController(
+    _ activityViewController: UIActivityViewController,
+    subjectForActivityType activityType: UIActivity.ActivityType?
+  ) -> String {
+    return "iOS 播放诊断日志"
+  }
+}
+
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   override func application(
@@ -19,6 +45,75 @@ import UIKit
       binaryMessenger: engineBridge.applicationRegistrar.messenger()
     )
     channel.setMethodCallHandler { call, result in
+      if call.method == "exportLog" {
+        guard
+          let arguments = call.arguments as? [String: Any],
+          let fileName = arguments["fileName"] as? String,
+          let typedData = arguments["bytes"] as? FlutterStandardTypedData
+        else {
+          result(FlutterError(code: "invalid_arguments", message: nil, details: nil))
+          return
+        }
+
+        do {
+          let exportDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("bilimusic-diagnostics", isDirectory: true)
+          try FileManager.default.createDirectory(
+            at: exportDirectory,
+            withIntermediateDirectories: true
+          )
+          let fileURL = exportDirectory.appendingPathComponent(fileName)
+          try typedData.data.write(to: fileURL, options: .atomic)
+
+          guard
+            let presenter = UIApplication.shared.connectedScenes
+              .compactMap({ $0 as? UIWindowScene })
+              .flatMap({ $0.windows })
+              .first(where: \.isKeyWindow)?
+              .rootViewController
+          else {
+            result(FlutterError(code: "no_presenter", message: nil, details: nil))
+            return
+          }
+
+          let activityController = UIActivityViewController(
+            activityItems: [DiagnosticLogActivityItem(url: fileURL)],
+            applicationActivities: nil
+          )
+          activityController.completionWithItemsHandler = { _, completed, _, error in
+            if let error {
+              result(FlutterError(
+                code: "share_failed",
+                message: error.localizedDescription,
+                details: nil
+              ))
+            } else if completed {
+              result("shared")
+            } else {
+              result(nil)
+            }
+          }
+          if let popover = activityController.popoverPresentationController {
+            popover.sourceView = presenter.view
+            popover.sourceRect = CGRect(
+              x: presenter.view.bounds.midX,
+              y: presenter.view.bounds.midY,
+              width: 0,
+              height: 0
+            )
+            popover.permittedArrowDirections = []
+          }
+          presenter.present(activityController, animated: true)
+        } catch {
+          result(FlutterError(
+            code: "export_failed",
+            message: error.localizedDescription,
+            details: nil
+          ))
+        }
+        return
+      }
+
       guard call.method == "snapshot" else {
         result(FlutterMethodNotImplemented)
         return
