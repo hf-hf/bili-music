@@ -31,7 +31,6 @@ class IosMediaDiagnostics {
     'audio_route',
     'has_now_playing_info',
     'system_playback_state',
-    'has_external_playback',
     'now_playing_info_key_count',
     'has_title',
     'has_artist',

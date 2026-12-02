@@ -170,7 +170,6 @@ private final class DiagnosticLogActivityItem: NSObject, UIActivityItemSource {
         "app_state": UIApplication.shared.applicationState.rawValue,
         "has_now_playing_info": info?.isEmpty == false,
         "system_playback_state": MPNowPlayingInfoCenter.default().playbackState.rawValue,
-        "has_external_playback": MPNowPlayingInfoCenter.default().playbackState.playbackType == .external,
         "now_playing_info_key_count": info?.count ?? 0,
         "has_title": (info?[MPMediaItemPropertyTitle] as? String)?.isEmpty == false,
         "has_artist": (info?[MPMediaItemPropertyArtist] as? String)?.isEmpty == false,
