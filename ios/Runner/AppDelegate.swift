@@ -308,7 +308,7 @@ private extension Data {
       }
 
       if call.method == "nativeTestPlayerSnapshot" {
-        result(nativeNowPlayingTestPlayer.snapshotFields)
+        result(self.nativeNowPlayingTestPlayer.snapshotFields)
         return
       }
 
@@ -443,7 +443,7 @@ private extension Data {
       ]
       snapshot["playback_rate"] = playbackRate
       snapshot["elapsed_seconds"] = info?[MPNowPlayingInfoPropertyElapsedPlaybackTime] as? NSNumber
-      snapshot.merge(nativeNowPlayingTestPlayer.snapshotFields) { _, new in new }
+      snapshot.merge(self.nativeNowPlayingTestPlayer.snapshotFields) { _, new in new }
       snapshot["notification_counts"] = DiagnosticNotificationCounts.values
       snapshot["last_notification_values"] = DiagnosticNotificationCounts.lastValues
       result(snapshot)
