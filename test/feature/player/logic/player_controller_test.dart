@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:audio_service/audio_service.dart';
 import 'package:bilimusic/common/domain/collection_kind.dart';
 import 'package:bilimusic/core/bili/session/bili_session.dart';
 import 'package:bilimusic/core/bili/session/bili_session_controller.dart';
@@ -72,7 +73,7 @@ void main() {
       final ProviderContainer container = ProviderContainer(
         overrides: [
           playerControllerProvider.overrideWith(
-            () => _PlayingController(engine),
+            () => _PlayingController(engine, useContinuousReplacement: false),
           ),
           appAudioHandlerProvider.overrideWithValue(AppAudioHandler()),
           biliPlayerRepositoryProvider.overrideWithValue(_UnusedRepository()),
@@ -103,6 +104,55 @@ void main() {
       expect(engine.sourceCalls, 0);
     });
   }
+
+  test('换源期间的 idle 和 completed 不会停止媒体服务', () async {
+    _SessionBarrier(block: false);
+    final _TransitionEngine engine = _TransitionEngine();
+    final AppAudioHandler handler = AppAudioHandler();
+    final ProviderContainer container = ProviderContainer(
+      overrides: [
+        playerControllerProvider.overrideWith(
+          () => PlayerController(
+            audioEngine: engine,
+            useContinuousReplacement: false,
+          ),
+        ),
+        appAudioHandlerProvider.overrideWithValue(handler),
+        appSettingsStoreProvider.overrideWithValue(_DefaultSettings()),
+        biliPlayerRepositoryProvider.overrideWithValue(_UnusedRepository()),
+        playerAudioCacheRepositoryProvider.overrideWithValue(_UnusedCache()),
+        playerQueueLocalRepositoryProvider.overrideWithValue(
+          _MemoryQueueRepository(),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    final PlayerController player = container.read(playerControllerProvider.notifier);
+    final List<AudioProcessingState> published = <AudioProcessingState>[];
+    final StreamSubscription<PlaybackState> subscription = handler.playbackState.listen(
+      (PlaybackState state) => published.add(state.processingState),
+    );
+    addTearDown(subscription.cancel);
+    final Future<void> loading = player.setQueue(<PlayableItem>[_first]);
+    await Future<void>.delayed(Duration.zero);
+    published.clear();
+
+    for (final PlayerEngineProcessingState state in <PlayerEngineProcessingState>[
+      PlayerEngineProcessingState.completed,
+      PlayerEngineProcessingState.idle,
+    ]) {
+      engine.states.add(PlayerEngineState(playing: false, processingState: state));
+      await Future<void>.delayed(Duration.zero);
+      expect(handler.playbackState.value.processingState, AudioProcessingState.loading);
+    }
+    expect(published, isNot(contains(AudioProcessingState.idle)));
+    expect(published, isNot(contains(AudioProcessingState.completed)));
+    await player.stop();
+    engine.firstStop.complete();
+    await loading;
+    await player.shutdown();
+    await engine.states.close();
+  });
 
   test('current play starts after session activation', () async {
     final _SessionBarrier session = _SessionBarrier();
@@ -315,6 +365,9 @@ class _GuestSession extends BiliSessionController {
 
 class _DefaultSettings implements AppSettingsStore {
   @override
+  double readDouble(String key, {required double defaultValue}) => defaultValue;
+
+  @override
   bool readBool(String key, {required bool defaultValue}) => defaultValue;
 
   @override
@@ -438,7 +491,10 @@ class _PlaybackEngine implements PlayerAudioEngine {
 }
 
 class _PlayingController extends PlayerController {
-  _PlayingController(PlayerAudioEngine engine) : super(audioEngine: engine);
+  _PlayingController(
+    PlayerAudioEngine engine, {
+    bool useContinuousReplacement = false,
+  }) : super(audioEngine: engine, useContinuousReplacement: useContinuousReplacement);
 
   @override
   PlayerState build() => const PlayerState(
@@ -469,6 +525,36 @@ class _MemoryQueueRepository implements PlayerQueueLocalRepository {
 
   @override
   noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _TransitionEngine extends _BlockingStopEngine {
+  final StreamController<PlayerEngineState> states =
+      StreamController<PlayerEngineState>.broadcast();
+
+  @override
+  Stream<PlayerEngineState> get playerStateStream => states.stream;
+
+  @override
+  Stream<Duration> get positionStream => const Stream<Duration>.empty();
+
+  @override
+  Stream<Duration> get bufferedPositionStream => const Stream<Duration>.empty();
+
+  @override
+  Stream<Duration?> get durationStream => const Stream<Duration?>.empty();
+
+  @override
+  Stream<double> get volumeStream => const Stream<double>.empty();
+
+  @override
+  Stream<PlayerEngineException> get errorStream =>
+      const Stream<PlayerEngineException>.empty();
+
+  @override
+  Future<void> setVolume(double volume) async {}
+
+  @override
+  Future<void> dispose() async {}
 }
 
 class _BlockingStopEngine implements PlayerAudioEngine {

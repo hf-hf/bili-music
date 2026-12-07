@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' show AppLifecycleState;
 
+import 'package:bilimusic/feature/player/domain/player_audio_session_exception.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
@@ -121,6 +122,14 @@ class IosMediaDiagnostics {
     'app_audio_session_active',
     'notification_counts',
     'last_notification_values',
+    'generation',
+    'retry_count',
+    'source_generation',
+    'source_kind',
+    'error_kind',
+    'duration_ms',
+    'diagnostic_version',
+    'source_transition',
   };
   static const Set<String> _safeMapFields = <String>{
     'notification_counts',
@@ -143,6 +152,8 @@ class IosMediaDiagnostics {
     'native_test_playback_state',
     'error_type',
     'audio_route',
+    'source_kind',
+    'error_kind',
   };
   static const Set<String> _safeNotificationCountKeys = <String>{
     'audio_interruption',
@@ -333,6 +344,8 @@ class IosMediaDiagnostics {
     'error_type': error.runtimeType.toString(),
     if (error is PlatformException && int.tryParse(error.code) != null)
       'error_code': int.parse(error.code),
+    if (error is PlayerAudioSessionException && error.code != null)
+      'error_code': error.code,
   };
 
   static Future<String?> export() async {

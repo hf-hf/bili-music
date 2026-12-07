@@ -8,7 +8,7 @@ iOS 锁屏时音频持续播放但系统 Now Playing 卡片缺失；Dart 侧媒�
 
 ## Decision
 
-只为 iOS 记录 JSONL 诊断事件：Flutter 媒体字段以存在性布尔值表示，播放状态和进度仅在有意义的状态变化时记录；原生 Swift MethodChannel 只读 `MPNowPlayingInfoCenter`、远程命令启用位和 `AVAudioSession` 类别、模式、路由等快照。采集保持异步，不改变媒体中心或音频会话行为。序列化层使用字段白名单排除曲名、艺人名、URL、Cookie、Authorization 和原始错误文本。日志写在 `Application Support/diagnostics/ios-now-playing.log`，达到 512 KiB 上限时按行移除较早的记录，通过 iOS 系统分享面板由用户主动保存。
+只为 iOS 记录 JSONL 诊断事件：Flutter 媒体字段以存在性布尔值表示，播放状态和进度仅在有意义的状态变化时记录；原生 Swift MethodChannel 只读 `MPNowPlayingInfoCenter`、远程命令启用位和 `AVAudioSession` 类别、模式、路由等快照。采集保持异步，不改变媒体中心或音频会话行为；后续诊断事件可记录固定错误分类、播放队列索引与引擎换源阶段。序列化层使用字段白名单排除曲名、艺人名、URL、Cookie、Authorization 和原始错误文本。日志写在 `Application Support/diagnostics/ios-now-playing.log`，达到 512 KiB 上限时按行移除较早的记录，通过 iOS 系统分享面板由用户主动保存。
 
 ## Verification
 
@@ -24,6 +24,7 @@ iOS 锁屏时音频持续播放但系统 Now Playing 卡片缺失；Dart 侧媒�
 
 - 导出的日志可判断 Dart 是否发布了媒体项、原生媒体中心是否已收到字段，以及后台切换时音频会话实际配置。
 - 日志不自动上传，只有用户主动导出和分享时离开设备。应用内只保存有限大小的脱敏字段。
+- 后台换歌状态边界和 `audio_session` 错误分类见 [iOS 后台换歌保持音频会话](2026-12-04-ios-background-track-transition.md)。
 - 文件导出行为和 iOS 原生快照尚需 macOS 构建与真机验证；Linux 环境不能验证 Swift 编译、iOS 安装或系统卡片表现。
 - 此诊断补丁用于收集证据，不宣称修复 Now Playing 卡片缺失。
 - 首版行为修复背景见 [iOS Now Playing 首版修复](2026-11-30-ios-now-playing.md)。

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:audio_session/audio_session.dart';
+import 'package:bilimusic/feature/player/domain/player_audio_session_exception.dart';
 import 'package:bilimusic/feature/player/logic/media_session/ios_media_diagnostics.dart';
 import 'package:bilimusic/feature/player/logic/playback/player_audio_engine.dart';
 
@@ -118,16 +119,15 @@ class PlayerAudioSessionCoordinator {
   }
 
   Future<void> _activateForPlayback() async {
-    await bind().timeout(const Duration(seconds: 2));
-    if (_isDisposed) {
-      return;
-    }
-
-    final AudioSession session = await AudioSession.instance.timeout(
-      const Duration(seconds: 2),
-    );
     IosMediaDiagnostics.record('audio_session_activation_started');
     try {
+      await bind().timeout(const Duration(seconds: 2));
+      if (_isDisposed) {
+        return;
+      }
+      final AudioSession session = await AudioSession.instance.timeout(
+        const Duration(seconds: 2),
+      );
       final bool succeeded = await session
           .setActive(true)
           .timeout(const Duration(seconds: 2));
@@ -135,13 +135,19 @@ class PlayerAudioSessionCoordinator {
         'audio_session_activation_completed',
         <String, Object?>{'succeeded': succeeded},
       );
+      if (!succeeded) {
+        throw const PlayerAudioSessionException();
+      }
       unawaited(IosMediaDiagnostics.captureNative('audio_session_activated'));
     } on Object catch (error) {
       IosMediaDiagnostics.record(
         'audio_session_activation_failed',
         IosMediaDiagnostics.errorFields(error),
       );
-      rethrow;
+      unawaited(IosMediaDiagnostics.captureNative('audio_session_activation_failed'));
+      if (error is PlayerAudioSessionException) rethrow;
+      final Object? code = IosMediaDiagnostics.errorFields(error)['error_code'];
+      throw PlayerAudioSessionException(code: code is int ? code : null);
     }
   }
 

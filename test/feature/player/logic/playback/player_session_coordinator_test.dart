@@ -7,6 +7,7 @@ import 'package:bilimusic/feature/player/data/audio_cache_repository.dart';
 import 'package:bilimusic/feature/player/data/bili_player_repository.dart';
 import 'package:bilimusic/feature/player/domain/audio_stream_info.dart';
 import 'package:bilimusic/feature/player/domain/player_audio_quality_preference.dart';
+import 'package:bilimusic/feature/player/domain/player_audio_session_exception.dart';
 import 'package:bilimusic/feature/player/domain/player_event.dart';
 import 'package:bilimusic/feature/player/domain/player_state.dart';
 import 'package:bilimusic/feature/player/domain/playable_item.dart';
@@ -36,8 +37,56 @@ void main() {
     expect(host.state.currentItem?.bvid, 'BV1');
     expect(host.state.currentQueueIndex, 0);
     expect(host.state.isReady, isTrue);
-    expect(host.calls, containsAll(<String>['play', 'persist']));
+    expect(host.calls, containsAllInOrder(<String>['prepareEngine', 'activate', 'play', 'persist']));
+    expect(host.calls, isNot(contains('stopEngine')));
     expect(repository.calls, 1);
+  });
+
+  test('会话激活失败保留当前曲目且不重试跳曲', () async {
+    final _FakeHost host = _FakeHost(
+      state: PlayerState(
+        queue: <PlayableItem>[_item(), _item(bvid: 'BV2', cid: 333)],
+      ),
+    )..activationError = const PlayerAudioSessionException(code: 560557684);
+    final _ScriptedRepository repository = _ScriptedRepository(<Object>[]);
+    final PlayerSessionCoordinator coordinator = _coordinator(host, repository);
+
+    final bool loaded = await coordinator.load(
+      0,
+      autoplay: true,
+      initialPosition: Duration.zero,
+    );
+
+    expect(loaded, isFalse);
+    expect(host.state.currentQueueIndex, 0);
+    expect(host.state.isPlaying, isFalse);
+    expect(host.state.isLoading, isFalse);
+    expect(host.state.hasError, isTrue);
+    expect(host.calls.where((String call) => call == 'activate'), hasLength(1));
+    expect(host.calls, isNot(contains('play')));
+    expect(repository.calls, 0);
+  });
+
+  test('播放前会话失败不会把已解析歌曲判为不可用', () async {
+    final _FakeHost host = _FakeHost(
+      state: PlayerState(
+        queue: <PlayableItem>[_item(), _item(bvid: 'BV2', cid: 333)],
+      ),
+    )..playError = const PlayerAudioSessionException(code: 560557684);
+    final _ScriptedRepository repository = _ScriptedRepository(<Object>[
+      _ok(_item()),
+    ]);
+    final PlayerSessionCoordinator coordinator = _coordinator(host, repository);
+
+    expect(
+      await coordinator.load(0, autoplay: true, initialPosition: Duration.zero),
+      isFalse,
+    );
+    expect(host.state.currentQueueIndex, 0);
+    expect(host.state.isPlaying, isFalse);
+    expect(host.state.hasError, isTrue);
+    expect(repository.calls, 1);
+    expect(host.calls.where((String call) => call == 'play'), hasLength(1));
   });
 
   test('网络错误重试后成功', () async {
@@ -254,6 +303,8 @@ class _FakeHost implements PlayerSessionHost {
 
   int generation = 0;
   bool advancing = false;
+  Object? activationError;
+  Object? playError;
   final List<String> calls = <String>[];
   final List<String> toasts = <String>[];
 
@@ -306,10 +357,18 @@ class _FakeHost implements PlayerSessionHost {
   void emitPlayerEvent(PlayerEventType type) => calls.add('event:${type.name}');
 
   @override
-  Future<void> activateAudioSessionForPlayback() async => calls.add('activate');
+  Future<void> activateAudioSessionForPlayback() async {
+    calls.add('activate');
+    final Object? error = activationError;
+    if (error != null) throw error;
+  }
 
   @override
-  Future<void> playCurrentSource() async => calls.add('play');
+  Future<void> playCurrentSource() async {
+    calls.add('play');
+    final Object? error = playError;
+    if (error != null) throw error;
+  }
 
   @override
   Future<void> seekSession(Duration position) async {
@@ -318,6 +377,9 @@ class _FakeHost implements PlayerSessionHost {
 
   @override
   Future<void> skipToNextTrack() async => calls.add('skipNext');
+
+  @override
+  Future<void> prepareAudioEngineForSource() async => calls.add('prepareEngine');
 
   @override
   Future<void> stopAudioEngine() async => calls.add('stopEngine');

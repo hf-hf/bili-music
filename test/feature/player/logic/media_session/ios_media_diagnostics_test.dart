@@ -1,9 +1,33 @@
 import 'dart:convert';
 
+import 'package:bilimusic/feature/player/domain/player_audio_session_exception.dart';
 import 'package:bilimusic/feature/player/logic/media_session/ios_media_diagnostics.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('后台换源诊断保留关联字段和错误码，过滤原始错误文本', () {
+    final Map<String, dynamic> event = jsonDecode(
+      IosMediaDiagnostics.encodeEvent('queue_load_failed', <String, Object?>{
+        'generation': 12,
+        'source_generation': 4,
+        'retry_count': 0,
+        'source_kind': 'remote',
+        'error_kind': 'audio_output',
+        'message': 'private URL and headers',
+        ...IosMediaDiagnostics.errorFields(
+          const PlayerAudioSessionException(code: 560557684),
+        ),
+      }),
+    ) as Map<String, dynamic>;
+
+    expect(event['generation'], 12);
+    expect(event['source_generation'], 4);
+    expect(event['source_kind'], 'remote');
+    expect(event['error_kind'], 'audio_output');
+    expect(event['error_code'], 560557684);
+    expect(event.containsKey('message'), isFalse);
+  });
+
   test('diagnostic event serializes with strict allowlisted fields', () {
     final Map<String, dynamic> event =
         jsonDecode(

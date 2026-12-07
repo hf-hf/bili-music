@@ -15,6 +15,7 @@ import 'package:bilimusic/feature/player/data/bili_chapter_repository.dart';
 import 'package:bilimusic/feature/player/data/bili_player_repository.dart';
 import 'package:bilimusic/feature/player/data/player_queue_local_repository.dart';
 import 'package:bilimusic/feature/player/domain/player_audio_quality_preference.dart';
+import 'package:bilimusic/feature/player/domain/player_audio_session_exception.dart';
 import 'package:bilimusic/feature/player/domain/player_event.dart';
 import 'package:bilimusic/feature/player/domain/playable_item.dart';
 import 'package:bilimusic/feature/player/domain/playback_chapter.dart';
@@ -39,10 +40,14 @@ final NotifierProvider<PlayerController, PlayerState> playerControllerProvider =
 
 class PlayerController extends Notifier<PlayerState>
     implements PlayerCommandTarget, PlayerSessionHost {
-  PlayerController({PlayerAudioEngine? audioEngine})
-    : _providedAudioEngine = audioEngine;
+  PlayerController({
+    PlayerAudioEngine? audioEngine,
+    bool? useContinuousReplacement,
+  }) : _providedAudioEngine = audioEngine,
+       _useContinuousReplacement = useContinuousReplacement;
 
   final PlayerAudioEngine? _providedAudioEngine;
+  final bool? _useContinuousReplacement;
   final AppLogger _logger = AppLogger('PlayerController');
 
   late final PlayerQueueLocalRepository _queueRepository = ref.read(
@@ -53,7 +58,8 @@ class PlayerController extends Notifier<PlayerState>
   );
   late final AppAudioHandler _audioHandler = ref.read(appAudioHandlerProvider);
   late final PlayerAudioEngine _audioEngine =
-      _providedAudioEngine ?? PlayerAudioEngine();
+      _providedAudioEngine ??
+      PlayerAudioEngine(useContinuousReplacement: _useContinuousReplacement);
   late final PlayerPlaybackLoader _playbackLoader = PlayerPlaybackLoader(
     repository: ref.read(biliPlayerRepositoryProvider),
     audioCacheRepository: ref.read(playerAudioCacheRepositoryProvider),
@@ -225,7 +231,27 @@ class PlayerController extends Notifier<PlayerState>
       return;
     }
 
-    await _playCurrentSource();
+    final int generation = _operationGeneration;
+    try {
+      await _playCurrentSource();
+    } on PlayerAudioSessionException catch (error) {
+      if (_isDisposed || !_isCurrentGeneration(generation)) return;
+      IosMediaDiagnostics.record(
+        'player_play_failed',
+        <String, Object?>{
+          'generation': generation,
+          ...IosMediaDiagnostics.errorFields(error),
+        },
+      );
+      state = state.copyWith(
+        isLoading: false,
+        isPlaying: false,
+        isBuffering: false,
+        errorMessage: error.toString(),
+        statusHint: PlayerStatusHint.error,
+      );
+      _publishPlaybackState(processingState: AudioProcessingState.ready);
+    }
   }
 
   @override
@@ -417,6 +443,7 @@ class PlayerController extends Notifier<PlayerState>
 
     state = state.copyWith(
       isPlaying: false,
+      isLoading: false,
       isBuffering: false,
       isReady: false,
       position: Duration.zero,
@@ -1087,6 +1114,15 @@ class PlayerController extends Notifier<PlayerState>
   }) {
     final PlayerEngineProcessingState processingState = next.processingState;
     final bool hasAcceptedSource = current.audioStream != null;
+    if (current.isLoading &&
+        (processingState == PlayerEngineProcessingState.idle ||
+            processingState == PlayerEngineProcessingState.completed)) {
+      IosMediaDiagnostics.record('source_transition_state_suppressed', <String, Object?>{
+        'generation': _operationGeneration,
+        'processing_state': processingState.name,
+        'queue_index': current.currentQueueIndex,
+      });
+    }
     final bool isBuffering =
         processingState.isBuffering && (current.isLoading || hasAcceptedSource);
     final bool isReady = processingState.isReady && hasAcceptedSource;
@@ -1097,7 +1133,7 @@ class PlayerController extends Notifier<PlayerState>
         previous.processingState != PlayerEngineProcessingState.completed;
     // 只处理进入 completed 的瞬间，忽略停留在 completed 的旧快照。
     final bool shouldHandleCompleted =
-        enteredCompleted && !current.isLoading && hasAcceptedSource;
+        enteredCompleted && !current.isLoading && !current.hasError && hasAcceptedSource;
 
     return _EnginePlaybackReduction(
       nextState: current.copyWith(
@@ -1115,7 +1151,9 @@ class PlayerController extends Notifier<PlayerState>
             ? (current.duration ?? current.position)
             : current.position,
       ),
-      mediaProcessingState: processingState.toAudioProcessingState(),
+      mediaProcessingState: current.isLoading
+          ? AudioProcessingState.loading
+          : processingState.toAudioProcessingState(),
       shouldHandleCompleted: shouldHandleCompleted,
     );
   }
@@ -1223,6 +1261,16 @@ class PlayerController extends Notifier<PlayerState>
   Future<void> skipToNextTrack() => skipToNext();
 
   @override
+  Future<void> prepareAudioEngineForSource() async {
+    if (_useContinuousReplacement ??
+        (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS)) {
+      await _audioEngine.prepareForSourceReplacement();
+      return;
+    }
+    await stopAudioEngine();
+  }
+
+  @override
   Future<void> stopAudioEngine() async {
     await _audioEngine.stop();
     await _playbackLoader.releaseCachedFiles();
@@ -1288,6 +1336,7 @@ class PlayerController extends Notifier<PlayerState>
         'audioSession:activate-for-playback-failed',
         details: <String, Object?>{'error': error},
       );
+      rethrow;
     }
   }
 
@@ -1297,6 +1346,9 @@ class PlayerController extends Notifier<PlayerState>
     await _activateAudioSessionForPlayback();
     if (!_isCurrentGeneration(generation)) {
       return;
+    }
+    if (state.hasError) {
+      state = state.copyWith(errorMessage: null, statusHint: null);
     }
     await _audioEngine.play();
   }

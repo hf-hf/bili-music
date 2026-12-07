@@ -2,10 +2,12 @@ import 'dart:async';
 
 import 'package:bilimusic/feature/player/data/bili_player_repository.dart';
 import 'package:bilimusic/feature/player/domain/player_audio_quality_preference.dart';
+import 'package:bilimusic/feature/player/domain/player_audio_session_exception.dart';
 import 'package:bilimusic/feature/player/domain/player_event.dart';
 import 'package:bilimusic/feature/player/domain/player_state.dart';
 import 'package:bilimusic/feature/player/domain/playable_item.dart';
 import 'package:bilimusic/feature/player/domain/playback_chapter.dart';
+import 'package:bilimusic/feature/player/logic/media_session/ios_media_diagnostics.dart';
 import 'package:bilimusic/feature/player/logic/playback/audio_source_resolver.dart';
 import 'package:bilimusic/feature/player/logic/playback/player_audio_engine.dart';
 import 'package:bilimusic/feature/player/logic/playback/player_playback_loader.dart';
@@ -52,6 +54,8 @@ abstract interface class PlayerSessionHost {
   Future<void> skipToNextTrack();
 
   Future<void> stopAudioEngine();
+
+  Future<void> prepareAudioEngineForSource();
 
   Future<void> pauseAudioEngine();
 
@@ -134,6 +138,14 @@ class PlayerSessionCoordinator {
       },
     );
 
+    IosMediaDiagnostics.record('queue_load_started', <String, Object?>{
+      'generation': effectiveGeneration,
+      'queue_index': queueIndex,
+      'retry_count': retryCount,
+      'playing': autoplay,
+      'position_ms': initialPosition.inMilliseconds,
+      'diagnostic_version': 2,
+    });
     _host.suspendListening();
     _host.resetEnginePlaybackSnapshot(
       processingState: PlayerEngineProcessingState.loading,
@@ -159,7 +171,7 @@ class PlayerSessionCoordinator {
     _host.publishPlaybackState();
 
     try {
-      await _host.stopAudioEngine();
+      await _host.prepareAudioEngineForSource();
       if (!_host.isCurrentGeneration(effectiveGeneration)) {
         return false;
       }
@@ -302,6 +314,23 @@ class PlayerSessionCoordinator {
     required int retryCount,
     required Set<String> skippedUnavailableStableIds,
   }) async {
+    IosMediaDiagnostics.record('queue_load_failed', <String, Object?>{
+      'generation': generation,
+      'queue_index': failedIndex,
+      'retry_count': retryCount,
+      ...IosMediaDiagnostics.errorFields(error),
+    });
+    if (error is PlayerAudioSessionException ||
+        (error is PlayerEngineException && error.isAudioOutputFailure)) {
+      cancelPendingRetry();
+      _engineRetryCount = 0;
+      return _failCurrentLoad(
+        error is PlayerAudioSessionException
+            ? error
+            : const PlayerAudioSessionException(),
+        persistAfterLoad: persistAfterLoad,
+      );
+    }
     if (error is! TimeoutException && retryCount < _maxPlaybackRetries) {
       final int nextRetryCount = retryCount + 1;
       _engineRetryCount = nextRetryCount;
@@ -370,6 +399,10 @@ class PlayerSessionCoordinator {
       return;
     }
 
+    IosMediaDiagnostics.record('queue_completion_handled', <String, Object?>{
+      'generation': generation,
+      'queue_index': _state.currentQueueIndex,
+    });
     _isHandlingPlaybackCompleted = true;
     try {
       if (!_host.isCurrentGeneration(generation)) {
@@ -386,6 +419,10 @@ class PlayerSessionCoordinator {
       }
 
       await _host.skipToNextTrack();
+    } on PlayerAudioSessionException catch (error) {
+      if (_host.isCurrentGeneration(generation)) {
+        await _failCurrentLoad(error, persistAfterLoad: true);
+      }
     } finally {
       _isHandlingPlaybackCompleted = false;
     }
@@ -422,6 +459,11 @@ class PlayerSessionCoordinator {
     required bool persistAfterLoad,
     required Set<String> skippedUnavailableStableIds,
   }) async {
+    IosMediaDiagnostics.record('queue_failed_item_skipped', <String, Object?>{
+      'generation': generation,
+      'queue_index': failedIndex,
+      ...IosMediaDiagnostics.errorFields(error),
+    });
     _engineRetryCount = 0;
     final Set<String> nextSkippedUnavailableStableIds = <String>{
       ...skippedUnavailableStableIds,
